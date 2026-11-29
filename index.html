@@ -77,15 +77,15 @@
             </button>
           </div>
 
-          <div class="flex items-center gap-3 mb-3">
+          <div class="flex flex-wrap items-center gap-3 mb-3">
             <button
               id="record-btn"
-              class="bg-rose-500 hover:bg-rose-600 text-white font-bold px-4 py-2.5 rounded-xl transition flex items-center gap-2 text-sm"
+              class="bg-rose-500 hover:bg-rose-600 text-white font-bold px-4 py-2.5 rounded-xl transition flex items-center gap-2 text-sm shrink-0"
             >
               <i class="fa-solid fa-microphone"></i>
               <span id="record-btn-text">録音開始</span>
             </button>
-            <span id="record-status" class="text-xs text-slate-500">マイクボタンを押すと音声を文字起こしします</span>
+            <span id="record-status" class="text-xs text-slate-600 font-medium">マイクボタンを押すと音声を文字起こしします</span>
           </div>
 
           <textarea
@@ -196,7 +196,7 @@
   </main>
 
   <script>
-    // ★ここにステップ1でコピーしたGASのウェブアプリURLを貼り付けてください
+    // ★ここにコピーしたGASのウェブアプリURLを貼り付けてください
     const GAS_API_URL = 'https://script.google.com/a/macros/su.kumamoto-kmm.ed.jp/s/AKfycbzBVAntWuF9p5E1ygIfglwjo7OpnWy2Q6dH3BABwJAG0rbuHkReaB4-T3tolUJB8NX0VA/exec';
 
     let currentTheme = '';
@@ -246,38 +246,57 @@
       }
     });
 
-    // 音声認識セットアップ
+    // 音声認識セットアップ（リアルタイム表示＆エラー可視化版）
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
       recognition.lang = 'ja-JP';
       recognition.continuous = true;
-      recognition.interimResults = false;
+      recognition.interimResults = true;
+
+      recognition.onstart = () => {
+        recordStatus.textContent = '🎤 音声を聞き取っています... 話しかけてください';
+      };
 
       recognition.onresult = (event) => {
-        let newText = '';
+        let interimTranscript = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
+          const transcript = event.results[i][0].transcript;
           if (event.results[i].isFinal) {
-            newText += event.results[i][0].transcript + '。\n';
+            transcriptArea.value += transcript + '。\n';
+            transcriptArea.scrollTop = transcriptArea.scrollHeight;
+          } else {
+            interimTranscript += transcript;
           }
         }
-        if (newText) {
-          transcriptArea.value += newText;
-          transcriptArea.scrollTop = transcriptArea.scrollHeight;
+        if (interimTranscript) {
+          recordStatus.textContent = '認識中: ' + interimTranscript;
+        } else {
+          recordStatus.textContent = '🎤 音声を聞き取っています...';
         }
       };
 
       recognition.onerror = (event) => {
         console.error('音声認識エラー:', event.error);
         if (event.error === 'not-allowed') {
-          alert('マイクの使用が許可されていません。ブラウザのアドレスバー左側の設定からマイクを許可してください。');
+          alert('マイクの使用が許可されていません。アドレスバー左側の設定からマイクを許可してください。');
           stopRecordingUI();
+        } else if (event.error === 'network') {
+          recordStatus.textContent = '⚠️ ネットワーク制限により音声変換サーバーに接続できません（端末の音声入力を使ってください）';
+          stopRecordingUI();
+        } else if (event.error === 'no-speech') {
+          recordStatus.textContent = '音声が検出されませんでした（マイクに向かって話してください）';
+        } else {
+          recordStatus.textContent = 'エラー発生: ' + event.error;
         }
       };
 
       recognition.onend = () => {
         if (isRecording) {
-          recognition.start();
+          try {
+            recognition.start();
+          } catch (e) {}
         }
       };
     } else {
@@ -293,7 +312,7 @@
         recognition.start();
         recordBtn.classList.add('pulse-ring', 'bg-rose-700');
         recordBtnText.textContent = '録音停止';
-        recordStatus.textContent = '録音中... 話し合った内容が自動で入力されます';
+        recordStatus.textContent = 'マイクを起動しています...';
       } else {
         stopRecordingUI();
       }
@@ -313,7 +332,7 @@
     async function callGasBackend(promptText, systemInstruction) {
       const response = await fetch(GAS_API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // CORSプリフライト回避のためtext/plainを使用
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ promptText, systemInstruction })
       });
       if (!response.ok) {
